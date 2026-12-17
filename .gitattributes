@@ -1,0 +1,7 @@
+*.onnx binary
+*.part* binary
+*.wasm binary
+*.gz binary
+vendor/* -text
+models/** -text
+licenses/** -text

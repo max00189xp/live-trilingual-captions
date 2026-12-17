@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4f6f8">
+<title>聽譯 · 即時三語字幕</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="wave" viewBox="0 0 24 24"><path d="M2 10v4m5-9v14m5-17v20m5-15v10m5-7v4"/></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></symbol>
+  <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></symbol>
+  <symbol id="history" viewBox="0 0 24 24"><path d="M3 4v5h5M3 9a9.2 9.2 0 1 1 .7 8M12 7v5l3 2"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+  <symbol id="edit" viewBox="0 0 24 24"><path d="m4 15 12-12q1-1 2 0l3 3q1 1 0 2L9 20l-6 1zM14 5l5 5"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM9 12l2 2 4-5"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+</svg>
+<header>
+  <div class="brand"><span><svg><use href="#wave"/></svg></span>聽譯</div>
+  <h1>即時三語字幕</h1>
+  <div class="spacer"></div>
+  <button id="records"><svg><use href="#history"/></svg>字幕紀錄</button>
+  <button id="screen" title="切換全螢幕" aria-label="切換全螢幕"><svg><use href="#expand"/></svg></button>
+</header>
+<main>
+  <div class="tools">
+    <div class="status" role="status"><i></i><span id="state">待機中</span></div>
+    <time id="timer">00:00</time>
+    <div class="spacer"></div>
+    <div class="size"><button id="smaller" aria-label="縮小字幕">A−</button><button id="larger" aria-label="放大字幕">A＋</button></div>
+  </div>
+  <section id="captions" aria-label="三語字幕">
+    <article class="zh">
+      <div class="language"><b>中</b>繁體中文<button id="correct" title="輸入或修正中文"><svg><use href="#edit"/></svg>校正</button></div>
+      <p id="zh" data-hint="按下「開始聆聽」後，請說中文。"></p>
+    </article>
+    <article class="en" lang="en">
+      <div class="language"><b>EN</b>English</div>
+      <p id="en" data-hint="English captions will appear here."></p>
+    </article>
+    <article class="ja" lang="ja">
+      <div class="language"><b>日</b>日本語</div>
+      <p id="ja" data-hint="ここに日本語の字幕が表示されます。"></p>
+    </article>
+  </section>
+  <div class="console">
+    <div class="source"><svg><use href="#mic"/></svg>國語<span>（臺灣）</span></div>
+    <button id="listen" class="primary"><svg><use href="#mic"/></svg><span>開始聆聽</span></button>
+    <div id="meter" aria-label="麥克風音量"></div>
+  </div>
+  <div id="loading" role="status"></div>
+  <div id="notice" role="status"></div>
+  <footer>
+    <span><svg><use href="#shield"/></svg>本機辨識與翻譯，音訊不外傳</span>
+    <button id="help">使用說明</button>
+  </footer>
+</main>
+<dialog id="editor">
+  <form id="editForm">
+    <h2>輸入或校正中文</h2>
+    <textarea id="input" aria-label="中文字幕" rows="4" maxlength="120" placeholder="在這裡輸入正確的中文…"></textarea>
+    <small>套用後會重新翻譯英文與日文。聆聽期間新增的語音會保留在後方。</small>
+    <div class="actions"><button type="button" data-close>取消</button><button class="primary">套用並翻譯</button></div>
+  </form>
+</dialog>
+<dialog id="log">
+  <h2>字幕紀錄</h2>
+  <small>本次開啟期間保留，關閉網頁後清除。點選中文可校正。</small>
+  <div id="entries"></div>
+  <div class="actions"><button id="save"><svg><use href="#down"/></svg>匯出文字</button><button class="primary" data-close>關閉</button></div>
+</dialog>
+<dialog id="guide">
+  <h2>使用說明</h2>
+  <p>請用電腦版 Chrome 或 Edge，按「開始聆聽」並允許麥克風。網站首次使用需載入約 480 MB，離線單檔已包含所有模型。</p>
+  <p>中文會隨語音分段浮現，暫定字詞可能變動。短暫停頓可幫助分句。英文與日文各自從中文翻譯。</p>
+  <p>按「校正」修正錯字，也能直接輸入中文試譯。已經說完的句子可以從「字幕紀錄」修正。匯出前請等翻譯完成。</p>
+  <p>需要離線使用時，請開啟隨附的 <strong>聽譯.offline.html</strong>，或依專案說明自行打包。翻譯速度取決於裝置效能。</p>
+  <div class="actions"><button id="credits">模型與授權</button><button class="primary" data-close>知道了</button></div>
+</dialog>
+<dialog id="about"><h2>模型與授權</h2><div id="licenses"></div><div class="actions"><button data-close>關閉</button></div></dialog>
+<!-- embedded-assets -->
+<script src="vendor/opencc.js"></script>
+<script src="vendor/vosk.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

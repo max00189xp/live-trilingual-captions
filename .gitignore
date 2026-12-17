@@ -1,0 +1,9 @@
+.local/
+.env
+.env.*
+sources/
+__pycache__/
+*.log
+*.offline.html
+models/Xenova/opus-mt-en-jap/
+/工作紀錄.md
