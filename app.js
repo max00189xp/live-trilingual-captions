@@ -391,8 +391,12 @@ $('credits').onclick = async ()=>{
 for (const btn of document.querySelectorAll('[data-close]')) btn.onclick = ()=>btn.closest('dialog').close();
 $('screen').onclick = ()=> document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 $('screen').hidden = !document.fullscreenEnabled;
+document.addEventListener('fullscreenchange',()=>{
+  $('screen').querySelector('span').textContent = document.fullscreenElement ? '退出全螢幕' : '全螢幕';
+});
 function resize(step) {
   scale = Math.max(.65,Math.min(2.3,scale+step));
+  $('zoom').value = Math.round(scale*100)+'%';
   document.documentElement.style.setProperty('--scale',scale);
 }
 $('smaller').onclick = ()=>resize(-.15);
