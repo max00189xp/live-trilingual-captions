@@ -54,17 +54,84 @@ function asset(path) {
 }
 
 function newRow() {
-  const row = {time:timer(), zh:'', en:'', ja:'', raw:'', rev:0, edit:0, settled:false};
+  const row = {index:rows.length, time:timer(), zh:'', en:'', ja:'', raw:'', rev:0, edit:0, settled:false};
   rows.push(row);
   return row;
 }
-function render(row) {
-  if (row === rows.at(-1)) {
-    $('zh').textContent = row.zh;
-    for (const lang of ['en','ja']) {
-      $(lang).textContent = row[lang] || (lanes[lang].failed ? '翻譯載入失敗' : '…');
-    }
+// Retain whole lines at utterance boundaries. Cutting at a character count
+// would change wrapping, especially for proportional fonts and English.
+function visibleTail(box, content) {
+  const node = content.firstChild;
+  if (!node || content.offsetHeight <= box.clientHeight) return content.textContent;
+  const top = box.getBoundingClientRect().top;
+  const range = document.createRange();
+  let lo = 0, hi = node.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    range.setStart(node,mid);
+    range.setEnd(node,mid+1);
+    const rect = range.getBoundingClientRect();
+    if (rect.top + rect.height/2 < top) lo = mid+1;
+    else hi = mid;
   }
+  return node.data.slice(lo).trimStart();
+}
+
+function captionTrack(lang) {
+  const box = $(lang);
+  const content = document.createElement('span');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const segmenter = new Intl.Segmenter(lang,{granularity:'grapheme'});
+  let current = -1, prefix = '', shown = '', frame;
+  function paint(value) {
+    shown = value;
+    const text = prefix && value ? prefix+' '+value : prefix || value;
+    if (!content.parentNode) box.replaceChildren(content);
+    content.textContent = text || (lanes[lang]?.failed ? '翻譯載入失敗' : '…');
+  }
+  function rebuild() {
+    if (current < 0) return;
+    cancelAnimationFrame(frame);
+    prefix = rows.slice(0,current).map(row=>row[lang]).filter(Boolean).join(' ');
+    if (prefix) {
+      content.textContent = prefix;
+      prefix = visibleTail(box,content);
+    }
+    paint(rows[current][lang]);
+  }
+  function draw(row, animate) {
+    if (row.index < current) return rebuild();
+    cancelAnimationFrame(frame);
+    if (row.index > current) {
+      if (current >= 0) {
+        paint(rows[current][lang]);
+        prefix = visibleTail(box,content);
+      }
+      current = row.index;
+      shown = '';
+    }
+    const target = row[lang];
+    // Reveal small batches promptly. Replacements and manual edits take
+    // effect immediately, without replaying the part already displayed.
+    if (!animate || reduced.matches || !target.startsWith(shown)) return paint(target);
+    const next = [...segmenter.segment(target.slice(shown.length))].map(s=>s.segment);
+    if (next.length < 2) return paint(target);
+    const begin = performance.now();
+    const delay = Math.min(32,150/next.length);
+    const start = shown;
+    function reveal() {
+      const count = 1+Math.floor((performance.now()-begin)/delay);
+      paint(start+next.slice(0,count).join(''));
+      if (count < next.length) frame = requestAnimationFrame(reveal);
+    }
+    reveal();
+  }
+  new ResizeObserver(rebuild).observe(box);
+  return {draw,rebuild};
+}
+const tracks = Object.fromEntries(['zh','en','ja'].map(lang=>[lang,captionTrack(lang)]));
+function render(row, lang, animate = false) {
+  tracks[lang].draw(row,animate);
   if ($('log').open) showHistory();
 }
 
@@ -106,7 +173,7 @@ function lane(lang, model) {
             if (edit === row.edit) {
               row[lang] = data.text || '（無譯文）';
               row[lang+'Rev'] = rev;
-              render(row);
+              render(row,lang,!row.edit);
             }
           }
           pump();
@@ -140,7 +207,7 @@ function lane(lang, model) {
       job = null;
     }
     notice((lang === 'en' ? '英文' : '日文')+'翻譯未能完成。請確認模型完整、記憶體足夠，再重新開啟。');
-    if (rows.length) render(rows.at(-1));
+    if (rows.length) render(rows.at(-1),lang);
   }
   return api;
 }
@@ -162,7 +229,10 @@ function update(row, text, manual = false) {
   }
   row.zh = text;
   row.rev++;
-  render(row);
+  render(row,'zh',!manual && !row.settled);
+  for (const lang of ['en','ja']) {
+    if (manual || !$(lang).firstChild) tracks[lang].draw(row,false);
+  }
   const source = simplified(text);
   lanes.en.submit(row, source, row.rev);
   lanes.ja.submit(row, source, row.rev);

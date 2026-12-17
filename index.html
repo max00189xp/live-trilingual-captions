@@ -23,8 +23,7 @@
 <div class="np-root">
 <header class="np-masthead"><h1>聽譯｜即時三語字幕</h1></header>
 <div class="np-layout">
-<aside class="np-sidebar" aria-label="字幕控制">
-  <h2>字幕控制</h2>
+<div class="tools" role="group" aria-label="字幕控制">
   <div class="np-nav">
     <button id="listen" class="primary"><svg><use href="#mic"/></svg><span>開始聆聽</span></button>
     <button id="records"><svg><use href="#history"/></svg>字幕紀錄</button>
@@ -35,14 +34,12 @@
     <div class="source"><svg><use href="#wave"/></svg>國語（臺灣）</div>
     <div id="meter" aria-label="麥克風音量"></div>
   </div>
-</aside>
-<main class="np-main">
-  <div class="tools">
+    <div class="spacer"></div>
     <div class="status" role="status"><i></i><span id="state">待機中</span></div>
     <time id="timer">00:00</time>
-    <div class="spacer"></div>
     <div class="size"><button id="smaller" aria-label="縮小字幕">A−</button><output id="zoom">100%</output><button id="larger" aria-label="放大字幕">A＋</button></div>
-  </div>
+</div>
+<main class="np-main">
   <section id="captions" aria-label="三語字幕">
     <article class="zh">
       <div class="language"><b>中</b>繁體中文<button id="correct" title="輸入或修正中文"><svg><use href="#edit"/></svg>校正</button></div>
@@ -83,6 +80,7 @@
   <h2>使用說明</h2>
   <p>請用電腦版 Chrome 或 Edge，按「開始聆聽」並允許麥克風。網站首次使用需載入約 480 MB，離線單檔已包含所有模型。</p>
   <p>中文會隨語音分段浮現，暫定字詞可能變動。短暫停頓可幫助分句。英文與日文各自從中文翻譯。</p>
+  <p>每種語言保留最近兩行。第二行寫滿後，下一個字或單字會把第二行推到上方。調整視窗或字級時會自動重新換行，較早的內容可從「字幕紀錄」查看。</p>
   <p>按「校正」修正錯字，也能直接輸入中文試譯。已經說完的句子可以從「字幕紀錄」修正。匯出前請等翻譯完成。</p>
   <p>需要離線使用時，請開啟隨附的 <strong>聽譯.offline.html</strong>，或依專案說明自行打包。翻譯速度取決於裝置效能。</p>
   <div class="actions"><button id="credits">模型與授權</button><button class="primary" data-close>知道了</button></div>
