@@ -2,6 +2,8 @@
 const $ = id => document.getElementById(id);
 const embedded = document.querySelector('script[data-file]') !== null;
 const badOrigin = location.protocol === 'file:' && !embedded;
+const compact = !embedded && (/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) ||
+  (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1));
 const traditional = OpenCC.Converter({from:'cn', to:'tw'});
 const simplified = OpenCC.Converter({from:'tw', to:'cn'});
 const files = {};
@@ -161,6 +163,28 @@ function render(row, lang, animate = false) {
   if ($('log').open) showHistory();
 }
 
+// Use a single, serialized CPU runtime for both translations on phones and
+// tablets. The desktop and embedded builds retain their parallel workers.
+let mobileWorker;
+const clients=new Map();
+function mobileClient(lang){
+  if(!mobileWorker){
+    mobileWorker=new Worker(asset('mobile.js'));
+    mobileWorker.onmessage=e=>clients.get(e.data.lang)?.onmessage(e);
+    mobileWorker.onerror=e=>{
+      mobileWorker?.terminate();
+      mobileWorker=null;
+      for(const client of [...clients.values()])client.onerror(e);
+    };
+  }
+  const client={
+    postMessage:data=>mobileWorker.postMessage({lang,text:data.text}),
+    terminate:()=>clients.delete(lang)
+  };
+  clients.set(lang,client);
+  return client;
+}
+
 // Coalesce changes for the same utterance. Keep completed lines in the queue.
 // Older provisional translations can be shown while the next one runs, but
 // corrections have their own generation and invalidate all older results.
@@ -185,7 +209,7 @@ function lane(lang, model) {
             }
           }
         }
-        worker = new Worker(url);
+        worker = compact ? mobileClient(lang) : new Worker(url);
         worker.onerror = fail;
         worker.onmessage = ({data}) => {
           if (data.error) return fail(data.error);
@@ -244,21 +268,35 @@ function lane(lang, model) {
       if (!pending.has(job.row)) pending.set(job.row, job);
       job = null;
     }
-    notice((lang === 'en' ? '英文' : '日文')+'翻譯未能完成。請確認模型完整、記憶體足夠，再重新開啟。');
+    const description=String(err?.message||err);
+    const name=lang==='en'?'英文':'日文';
+    const problem=/下載|fetch|network|HTTP|Load failed/i.test(description) ? '模型下載中斷，請確認網路再重試。' :
+      /memory|allocat|array buffer/i.test(description) ? '可用記憶體不足，請關閉其他分頁後重試。' :
+      /WebAssembly|SIMD|unsupported/i.test(description) ? '瀏覽器無法啟動運算引擎，請更新瀏覽器或系統。' :
+      '翻譯引擎未能完成，請重試。';
+    notice(name+problem);
+    $('retry').hidden=false;
     if (rows.length) render(rows.at(-1),lang);
   }
   return api;
 }
 const lanes = {en:lane('en','Xenova/opus-mt-zh-en'),ja:lane('ja','client-onnx-hub/opus-mt-tc-big-zh-ja')};
 function translationStatus() {
-  const waiting = Object.values(lanes).filter(l=>!l.ready && !l.failed).length;
-  $('loading').textContent = waiting ? '正在準備翻譯模型（'+(2-waiting)+'/2）…' : '';
+  const waiting = ['ja','en'].filter(key=>!lanes[key].ready && !lanes[key].failed);
+  $('loading').textContent = waiting.length ? (compact ?
+    '省記憶體模式 · 正在準備'+(waiting[0]==='ja'?'日文':'英文')+'（'+(3-waiting.length)+'/2）…' :
+    '正在準備翻譯模型（'+(2-waiting.length)+'/2）…') : '';
 }
 function prepareTranslation() {
-  translationStatus();
-  lanes.en.start();
   lanes.ja.start();
+  lanes.en.start();
+  translationStatus();
 }
+$('retry').onclick=()=>{
+  $('retry').hidden=true;
+  notice('');
+  prepareTranslation();
+};
 function update(row, text, manual = false) {
   if (!text || (text === row.zh && !manual)) return;
   if (manual) {
@@ -411,7 +449,7 @@ async function loadStreamingModel() {
         received(data.text,data.type==='final');
       }
     };
-    w.postMessage({type:'load',base:document.baseURI,bundle:embedded?bundle:null},transferList(bundle));
+    w.postMessage({type:'load',base:document.baseURI,compact,bundle:embedded?bundle:null},transferList(bundle));
   });
 }
 async function getModel() {
@@ -476,8 +514,9 @@ async function start() {
     await context.resume();
     status('載入語音模型');
     const loading = getModel();
-    prepareTranslation();
+    if(!compact)prepareTranslation();
     await loading;
+    if(compact)prepareTranslation();
     await context.audioWorklet.addModule('data:text/javascript;charset=utf-8,'+encodeURIComponent(captureCode));
     status('等待授權');
     stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});

@@ -59,7 +59,7 @@ function features(samples) {
   return out;
 }
 
-async function load({base,bundle}){
+async function load({base,bundle,compact}){
   const locationOf = path=>bundle ? URL.createObjectURL(bundle[path]) : new URL(path,base).href;
   const read = async name=>{
     const path='models/x-asr/'+name;
@@ -75,12 +75,36 @@ async function load({base,bundle}){
     mjs:locationOf('vendor/asr/ort-wasm-simd-threaded.mjs')
   };
   const options={executionProviders:['wasm'],graphOptimizationLevel:'all',logSeverityLevel:3};
+  if(compact)Object.assign(options,{
+    graphOptimizationLevel:'basic',enableMemPattern:false,enableCpuMemArena:false,
+    extra:{session:{disable_prepacking:'1'}}
+  });
   async function session(blob) {
     const data=blob instanceof Uint8Array ? blob : new Uint8Array(await blob.arrayBuffer());
     return ort.InferenceSession.create(data,options);
   }
+  if(compact){
+    const weights=new Uint8Array(155278641);
+    let offset=0;
+    for(let n=0;n<4;n++){
+      const url=locationOf('models/x-asr/encoder.int8.onnx.part'+n);
+      const response=await fetch(url);
+      if(!response.ok)throw Error('Speech model HTTP '+response.status);
+      const reader=response.body.getReader();
+      try{
+        for(;;){
+          const {done,value}=await reader.read();
+          if(done)break;
+          weights.set(value,offset);
+          offset+=value.length;
+        }
+      }finally{reader.releaseLock();}
+    }
+    if(offset!==weights.length)throw Error('Incomplete speech model');
+    encoder=await session(weights);
+  }
   const [a,b,c,words]=await Promise.all([
-    Promise.all([0,1,2,3].map(n=>read('encoder.int8.onnx.part'+n))),
+    compact?null:Promise.all([0,1,2,3].map(n=>read('encoder.int8.onnx.part'+n))),
     read('decoder.onnx'),read('joiner.int8.onnx'),read('tokens.txt')
   ]);
   tokens=[];
@@ -98,7 +122,7 @@ async function load({base,bundle}){
       offset+=part.length;
     }
     encoder=await session(weights);
-  }else encoder=await session(new Blob(a));
+  }else if(!compact)encoder=await session(new Blob(a));
   // Warm up the first encoder pass before opening the microphone.
   await reset();
   await accept(new Float32Array(5000));

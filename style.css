@@ -68,6 +68,7 @@ article p:empty:before{content:attr(data-hint);color:var(--muted);font-size:.82e
 #meter span{width:3px;min-height:4px;border-radius:10px;background:#acb8c6;transition:height .09s}
 .live #meter span{background:var(--blue)}
 #notice{text-align:center;color:#9a461d;margin:14px 0 0;font-size:15px}
+#retry{align-self:center;margin:8px;font-size:16px}
 #loading{text-align:center;color:var(--muted);margin-top:12px;font-size:14px}
 #loading:empty,#notice:empty,[hidden]{display:none}
 footer{justify-content:center;color:var(--muted);padding:6px;font-size:16px}
