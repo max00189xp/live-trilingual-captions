@@ -2,7 +2,7 @@
 let translate;
 async function load({ model, base, embedded }) {
   if (embedded) {
-    for (const path in embedded) embedded[path] = URL.createObjectURL(embedded[path]);
+    for (const path in embedded) if(embedded[path] instanceof Blob) embedded[path] = URL.createObjectURL(embedded[path]);
   }
   const resolve = path => embedded ? embedded[path] : new URL(path, base).href;
   // Only request bundled assets. Reassemble the Japanese weights in memory
@@ -12,11 +12,23 @@ async function load({ model, base, embedded }) {
     const url = typeof input === 'string' ? input : input.url || input.href;
     if (url.startsWith('blob:')) return read(url);
     const path = embedded ? url.replace(/^\/+/, '') : url;
+    if (embedded && path.endsWith('.onnx')){
+      const parts=[];
+      if (embedded[path])parts.push(embedded[path]);
+      else for(let i=0;embedded[path+'.part'+i];i++)parts.push(embedded[path+'.part'+i]);
+      if(!parts.length)throw Error('Missing weights for '+path);
+      const size=parts.reduce((sum,p)=>sum+p.byteLength,0);
+      const stream=new ReadableStream({start(controller) {
+        for(const part of parts)controller.enqueue(part);
+        controller.close();
+      }});
+      return new Response(stream,{headers:{'Content-Length':String(size)}});
+    }
     if (path.includes('/opus-mt-tc-big-zh-ja/') && path.endsWith('.onnx')) {
       const count = path.includes('encoder_model') ? 2 : 3;
       const parts = await Promise.all(Array.from({length:count},async (_,i)=>{
         const name = path+'.part'+i;
-        const part = await read(embedded ? embedded[name] : name);
+        const part = await read(name);
         if (!part.ok) throw Error('Missing model segment '+i);
         return part.blob();
       }));
@@ -42,6 +54,7 @@ async function load({ model, base, embedded }) {
   translate = await pipeline('translation', model, {
     device: 'wasm', dtype:'q8', local_files_only:true
   });
+  if(embedded)for(const path in embedded)if(path.includes('.onnx'))delete embedded[path];
   // This model uses different token IDs for Chinese and Japanese.
   // tokenizer.json contains the target vocabulary. Encode with source.spm.
   if (model.endsWith('zh-ja')) {

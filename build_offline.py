@@ -6,8 +6,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)
 OUTPUT = ROOT / '聽譯.offline.html'
-assets = [Path('translate.js'), *sorted(Path('vendor').glob('ort-*')),
+assets = [Path('translate.js'), Path('recognize.js'), *sorted(Path('vendor').glob('ort-*')),
           Path('vendor/transformers.min.js'), Path('models/vosk-cn.tar.gz')]
+assets.extend(sorted(Path('vendor/asr').glob('ort*.mjs')))
+assets.extend(sorted(Path('vendor/asr').glob('ort*.wasm')))
+assets.extend(sorted(Path('models/x-asr').glob('*.onnx*')))
+assets.append(Path('models/x-asr/tokens.txt'))
 for folder in ['models/Xenova/opus-mt-zh-en',
                'models/client-onnx-hub/opus-mt-tc-big-zh-ja', 'licenses']:
     assets.extend(sorted(p for p in Path(folder).rglob('*') if p.is_file()

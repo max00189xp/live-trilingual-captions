@@ -35,14 +35,20 @@ i{width:9px;height:9px;border-radius:50%;background:#8695a7}
 time{font:700 20px Consolas,monospace;color:var(--muted);padding-left:14px;border-left:1px solid var(--line)}
 .size{gap:8px;color:var(--navy)}
 .size button{width:50px;padding:0;white-space:nowrap;background:white;border:1px solid var(--line);border-radius:8px}
-.size button:hover,#correct:hover{background:var(--sky);border-color:var(--blue)}
+.size button:hover,.language button:hover{background:var(--sky);border-color:var(--blue)}
 .size output{min-width:3.4em;text-align:center;font-variant-numeric:tabular-nums}
 #captions{flex:1;display:grid;grid-template-rows:repeat(3,minmax(min-content,1fr));background:white;border-block:1px solid var(--line);padding:0 clamp(10px,1.1vw,20px)}
 article{padding:clamp(8px,1.5vh,20px) 0;min-width:0;display:flex;flex-direction:column;justify-content:center}
 article+article{border-top:2px solid var(--sky)}
 .language{gap:13px;color:var(--navy);font-weight:900;letter-spacing:.03em}
 b{font:900 17px/42px system-ui,sans-serif;background:linear-gradient(135deg,var(--navy),var(--blue));color:white;text-align:center;border-radius:15px 4px;min-width:46px}
-#correct{margin-left:auto;border:1px solid var(--line);font-size:20px;color:var(--navy)}
+.language button{border:1px solid var(--line);font-size:18px;color:var(--navy)}
+#settings{margin-left:auto}
+#speech label{display:block;margin:16px 0 5px}
+#engine{font:inherit;color:var(--navy);padding:8px;border:1px solid var(--line);border-radius:10px;width:100%;background:white}
+#speech small{display:block;font-weight:500;line-height:1.55}
+#speechError{color:#a93831}
+.remember{font-size:16px}
 article p{
   margin:6px 0 0;font-size:calc(clamp(28px,min(2.65vw,4.65vh),54px) * var(--scale));
   line-height:1.36;height:2lh;flex:none;overflow:clip;overflow-wrap:anywhere;
@@ -106,9 +112,9 @@ summary{cursor:pointer;color:var(--navy)}
   #captions{padding:0 8px}
   article{padding:8px 0}
   article p{font-size:calc(24px * var(--scale))}
-  .language,#correct{font-size:17px}
+  .language{font-size:17px;gap:7px;flex-wrap:wrap}
   b{min-width:36px;line-height:34px;font-size:15px;border-radius:11px 4px}
-  #correct{min-height:36px;padding:0 8px}
+  .language button{min-height:36px;padding:0 7px;font-size:15px;gap:5px}
   footer{font-size:14px}
   dialog{padding:18px;font-size:17px}
   .actions{flex-wrap:wrap}

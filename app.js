@@ -8,7 +8,9 @@ const files = {};
 const blobs = {};
 const rows = [];
 let active, listening = false, starting = false, elapsed = 0, clock, startedAt;
-let model, stream, context, recorder, recognizer, editing;
+let model, stream, context, recorder, recognizer, editing, speechWorker, finishSpeech;
+let speechEngine='x', termText='', correctTerms=text=>text;
+let samplesSent=0, speechLag=0, lastProgress=0;
 let scale = 1;
 const bars = Array.from({length:19}, (_,i) => {
   const bar = document.createElement('span');
@@ -51,6 +53,30 @@ function asset(path) {
     el.textContent = '';
   }
   return files[path];
+}
+
+// Transfer weights directly into the worker. Large object URLs exhaust the
+// browser's blob quota when all three models start in an offline tab.
+function bundleFile(bundle,el){
+  const path=el.dataset.file;
+  if(!path.includes('.onnx')){
+    asset(path);
+    bundle[path]=blobs[path];
+    return;
+  }
+  const data=el.textContent;
+  if(!data)throw Error('請重新開啟離線檔以載入模型。');
+  const bytes=new Uint8Array(data.length/4*3-(data.endsWith('==')?2:data.endsWith('=')?1:0));
+  if(bytes.setFromBase64)bytes.setFromBase64(data);
+  else for(let i=0,offset=0;i<data.length;i+=1048576){
+    const chars=atob(data.slice(i,i+1048576));
+    for(let j=0;j<chars.length;j++)bytes[offset++]=chars.charCodeAt(j);
+  }
+  bundle[path]=bytes;
+  el.textContent='';
+}
+function transferList(bundle){
+  return Object.values(bundle).filter(x=>x instanceof Uint8Array).map(x=>x.buffer);
 }
 
 function newRow() {
@@ -141,6 +167,7 @@ function render(row, lang, animate = false) {
 function lane(lang, model) {
   const pending = new Map();
   let worker, ready, job;
+  let lastRun=0, retry;
   const api = {
     failed:false,
     get ready() { return !!ready; },
@@ -153,9 +180,8 @@ function lane(lang, model) {
         if (embedded) {
           for (const el of document.querySelectorAll('script[data-file]')) {
             const path = el.dataset.file;
-            if (path.startsWith('vendor/') || path.startsWith('models/'+model+'/')) {
-              asset(path);
-              bundle[path] = blobs[path];
+            if ((path.startsWith('vendor/') && !path.startsWith('vendor/asr/')) || path.startsWith('models/'+model+'/')) {
+              bundleFile(bundle,el);
             }
           }
         }
@@ -168,9 +194,11 @@ function lane(lang, model) {
             translationStatus();
           }
           else {
-            const {row, rev, edit} = job;
+            const {row, rev, edit, source} = job;
             job = null;
-            if (edit === row.edit) {
+            // Do not publish translations of a hypothesis that has been
+            // replaced. A partial result is still useful for continuations.
+            if (edit === row.edit && row.zh.startsWith(source)) {
               row[lang] = data.text || '（無譯文）';
               row[lang+'Rev'] = rev;
               render(row,lang,!row.edit);
@@ -178,21 +206,31 @@ function lane(lang, model) {
           }
           pump();
         };
-        worker.postMessage({model,base:document.baseURI,embedded:embedded ? bundle : null});
+        worker.postMessage({model,base:document.baseURI,embedded:embedded ? bundle : null},transferList(bundle));
       } catch(e) { fail(e); }
     },
     submit(row, text, rev) {
       if (!text) return;
-      pending.set(row,{row,text,rev,edit:row.edit});
+      pending.set(row,{row,text,rev,edit:row.edit,source:row.zh});
       pump();
     }
   };
   function pump() {
     if (!ready || job || !pending.size) return;
     const key = pending.keys().next().value;
+    // Prioritize microphone processing on a busy machine. While catching
+    // up, merge provisional translations rather than queuing every prefix.
+    clearTimeout(retry);
+    const spacing=speechLag>1.5 ? 2400 : speechLag>0.55 ? 1200 : 0;
+    const wait=lastRun+spacing-performance.now();
+    if(wait>0 && !key.edit){
+      retry=setTimeout(pump,wait);
+      return;
+    }
     job = pending.get(key);
     pending.delete(key);
     if (job.edit !== key.edit) { job = null; return pump(); }
+    lastRun=performance.now();
     worker.postMessage({text:job.text});
   }
   function fail(err) {
@@ -238,14 +276,70 @@ function update(row, text, manual = false) {
   lanes.ja.submit(row, source, row.rev);
 }
 
+const speechKey='listen-translate:recognition-v1';
+function termRules(text) {
+  const pairs=new Map();
+  for(const line of text.split(/\r?\n/)){
+    if(!line.trim())continue;
+    const [from,to,...rest]=line.split(/[=＝]/).map(s=>s.trim());
+    if(!from || !to || rest.length)throw Error('請每行填一組「誤聽的詞=正確寫法」。');
+    pairs.set(traditional(from),to);
+  }
+  if(!pairs.size)return value=>value;
+  // Match literal phrases only, longest first. Do not recursively replace.
+  const names=[...pairs.keys()].sort((a,b)=>b.length-a.length);
+  const pattern=new RegExp(names.map(name=>name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|'),'gu');
+  return value=>value.replace(pattern,match=>pairs.get(match));
+}
+try {
+  const saved=JSON.parse(localStorage.getItem(speechKey));
+  if(saved){
+    correctTerms=termRules(saved.terms);
+    termText=saved.terms;
+    speechEngine=saved.model==='vosk'?'vosk':'x';
+    $('remember').checked=true;
+  }
+} catch { /* Local preferences are optional on file URLs. */ }
+let rememberSpeech=$('remember').checked;
+$('settings').onclick=()=>{
+  $('engine').value=speechEngine;
+  $('engine').disabled=!!(starting || recognizer || $('listen').disabled);
+  $('terms').value=termText;
+  $('remember').checked=rememberSpeech;
+  $('speechError').textContent='';
+  $('speech').showModal();
+};
+$('speechForm').onsubmit=e=>{
+  e.preventDefault();
+  const terms=$('terms').value.trim();
+  try { correctTerms=termRules(terms); }
+  catch(err){ $('speechError').textContent=err.message;return; }
+  termText=terms;
+  if(!$('engine').disabled && speechEngine!==$('engine').value) {
+    speechEngine=$('engine').value;
+    // Reuse the idle recognizer when switching back, especially offline.
+    status('待機中');
+  }
+  rememberSpeech=$('remember').checked;
+  try {
+    if(rememberSpeech)localStorage.setItem(speechKey,JSON.stringify({terms,model:speechEngine}));
+    else localStorage.removeItem(speechKey);
+  }catch{ if(rememberSpeech)notice('無法儲存設定，這次開啟期間仍會套用。'); }
+  if(active) applySpeech(active);
+  $('speech').close();
+};
+function applySpeech(row){
+  const fix=row.fix;
+  update(row,fix ? fix.text+correctTerms(row.raw.slice(fix.length)) : correctTerms(row.raw));
+}
 function received(text, final) {
-  const raw = traditional(text.replace(/\[unk\]/g,'').replace(/\s+/g,''));
+  const cleaned=text.replace(/\[unk\]/g,'').trim();
+  const raw = traditional(speechEngine==='vosk' ? cleaned.replace(/\s+/g,'') : cleaned);
   if (raw) {
     active ||= newRow();
     active.raw = raw;
-    const fix = active.fix;
-    update(active, fix ? fix.text + raw.slice(fix.length) : raw);
-    if (!final && raw.length >= 38 && !active.flushing) {
+    applySpeech(active);
+    if (speechEngine==='vosk' && !final && raw.length >= 38 && !active.flushing) {
       active.flushing = true;
       recognizer.retrieveFinalResult();
     }
@@ -272,10 +366,56 @@ $('editForm').onsubmit = e => {
   if (!row.settled) row.fix = {length:editing.length, text};
   $('editor').close();
   prepareTranslation();
-  update(row,text + row.raw.slice(editing.length),true);
+  update(row,text + correctTerms(row.raw.slice(editing.length)),true);
 };
 
+async function loadStreamingModel() {
+  if(speechWorker)return;
+  const bundle={};
+  if(embedded){
+    for(const el of document.querySelectorAll('script[data-file]')){
+      const path=el.dataset.file;
+      if(path.startsWith('models/x-asr/') || path.startsWith('vendor/asr/')){
+        bundleFile(bundle,el);
+      }
+    }
+  }
+  const w=new Worker(asset('recognize.js'));
+  await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>fail('模型載入逾時'),180000);
+    function fail(message){
+      clearTimeout(timer);
+      w.terminate();
+      speechWorker=null;
+      console.error('X-ASR',message);
+      const msg='X-ASR 無法執行，請確認記憶體與網路，或從「辨識設定」改用 Vosk。';
+      if(listening)stop();
+      finishSpeech?.();
+      notice(msg);
+      reject(Error(msg));
+    }
+    w.onerror=e=>fail(e.message);
+    w.onmessage=({data})=>{
+      if(data.type==='error')return fail(data.message);
+      if(data.type==='ready'){
+        clearTimeout(timer);
+        speechWorker=w;
+        resolve();
+      }else if(data.type==='processed'){
+        lastProgress=performance.now();
+        speechLag=Math.max(0,(samplesSent-data.samples)/16000);
+      }else if(data.type==='stopped'){
+        speechLag=0;
+        finishSpeech?.();
+      }else if(recognizer===w){
+        received(data.text,data.type==='final');
+      }
+    };
+    w.postMessage({type:'load',base:document.baseURI,bundle:embedded?bundle:null},transferList(bundle));
+  });
+}
 async function getModel() {
+  if(speechEngine==='x')return loadStreamingModel();
   if (model?.ready) return;
   const path = 'models/vosk-cn.tar.gz';
   const url = asset(path);
@@ -342,16 +482,26 @@ async function start() {
     status('等待授權');
     stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
     if (!stream.active) throw Error('麥克風已中斷');
-    recognizer = new model.KaldiRecognizer(context.sampleRate);
-    recognizer.on('partialresult',m=>received(m.result.partial,false));
-    recognizer.on('result',m=>received(m.result.text,true));
+    if(speechEngine==='x'){
+      recognizer=speechWorker;
+      samplesSent=speechLag=0;
+      recognizer.postMessage({type:'start'});
+    }else{
+      recognizer = new model.KaldiRecognizer(context.sampleRate);
+      recognizer.on('partialresult',m=>received(m.result.partial,false));
+      recognizer.on('result',m=>received(m.result.text,true));
+    }
     recorder = new AudioWorkletNode(context,'capture');
     recorder.port.onmessage = ({data})=>{
       if (!data) return;
-      recognizer.acceptWaveformFloat(data,context.sampleRate);
       let energy = 0;
       for (const sample of data) energy += sample*sample;
       meter(Math.min(1,Math.sqrt(energy/data.length)*14));
+      if(speechEngine==='x'){
+        samplesSent+=data.length;
+        recognizer.postMessage({type:'pcm',samples:data},[data.buffer]);
+      }
+      else recognizer.acceptWaveformFloat(data,context.sampleRate);
     };
     context.createMediaStreamSource(stream).connect(recorder).connect(context.destination);
     stream.getAudioTracks()[0].onended = ()=>{ if (listening) stop(); };
@@ -378,8 +528,9 @@ function release() {
   stream?.getTracks().forEach(track=>track.stop());
   recorder?.disconnect();
   recorder?.port.close();
-  recognizer?.remove();
+  recognizer?.remove?.();
   context?.close();
+  speechLag=0;
   stream = recorder = recognizer = context = null;
 }
 async function stop() {
@@ -396,10 +547,26 @@ async function stop() {
     setTimeout(resolve,250);
   });
   await new Promise(resolve=>{
+    if(speechEngine==='x'){
+      if(!speechWorker)return resolve();
+      lastProgress=performance.now();
+      const timer=setInterval(()=>{
+        if(performance.now()-lastProgress<20000)return;
+        clearInterval(timer);
+        speechWorker?.terminate();
+        speechWorker=null;
+        notice('辨識無回應，已保留目前字幕。請重新開啟頁面或切換為輕量模型。');
+        resolve();
+      },1000);
+      finishSpeech=()=>{clearInterval(timer);resolve();};
+      speechWorker.postMessage({type:'stop'});
+      return;
+    }
     recognizer.on('result',resolve);
     recognizer.retrieveFinalResult();
     setTimeout(resolve,6000);
   });
+  finishSpeech=null;
   received('',true);
   release();
   meter();
@@ -447,7 +614,7 @@ $('help').onclick = ()=>$('guide').showModal();
 $('credits').onclick = async ()=>{
   $('about').showModal();
   if ($('licenses').children.length) return;
-  for (const file of ['CREDITS.md','vosk-notice.txt','opencc-js.txt','opencc-third-party.md','apache-2.0.txt','transformers.txt','onnxruntime.txt','onnx-notices.txt']) {
+  for (const file of ['CREDITS.md','X-ASR-README.md','vosk-notice.txt','opencc-js.txt','opencc-third-party.md','apache-2.0.txt','transformers.txt','onnxruntime.txt','onnx-notices.txt']) {
     const details = document.createElement('details');
     const title = document.createElement('summary');
     const body = document.createElement('pre');

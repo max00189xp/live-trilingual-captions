@@ -42,7 +42,7 @@
 <main class="np-main">
   <section id="captions" aria-label="三語字幕">
     <article class="zh">
-      <div class="language"><b>中</b>繁體中文<button id="correct" title="輸入或修正中文"><svg><use href="#edit"/></svg>校正</button></div>
+      <div class="language"><b>中</b>繁體中文<button id="settings">辨識設定</button><button id="correct" title="輸入或修正中文"><svg><use href="#edit"/></svg>校正</button></div>
       <p id="zh" data-hint="按下「開始聆聽」後，請說中文。"></p>
     </article>
     <article class="en" lang="en">
@@ -62,6 +62,23 @@
 </main>
 </div>
 </div>
+<dialog id="speech">
+  <form id="speechForm">
+    <h2>中文辨識設定</h2>
+    <label for="engine">辨識模型</label>
+    <select id="engine">
+      <option value="x">X-ASR · 中英混合與標點</option>
+      <option value="vosk">Vosk · 輕量中文</option>
+    </select>
+    <small>停止聆聽後可切換模型。X-ASR 會依後續語音調整尚未定稿的字詞，英文和日文會跟著重譯。</small>
+    <label for="terms">常見錯字與專有名詞</label>
+    <textarea id="terms" rows="4" maxlength="4000" placeholder="每行一組，例如&#10;自主學習計畫書=自主學習計畫表&#10;立體列應=立體列印"></textarea>
+    <small>左邊填常被誤聽的詞，右邊填正確寫法。空白代表不替換。建議使用完整詞組，避免誤改同音字。</small>
+    <label class="remember"><input id="remember" type="checkbox">在此瀏覽器記住模型和詞彙</label>
+    <small id="speechError" role="alert"></small>
+    <div class="actions"><button type="button" data-close>取消</button><button class="primary">套用設定</button></div>
+  </form>
+</dialog>
 <dialog id="editor">
   <form id="editForm">
     <h2>輸入或校正中文</h2>
@@ -78,8 +95,9 @@
 </dialog>
 <dialog id="guide">
   <h2>使用說明</h2>
-  <p>請用電腦版 Chrome 或 Edge，按「開始聆聽」並允許麥克風。網站首次使用需載入約 480 MB，離線單檔已包含所有模型。</p>
+  <p>請用電腦版 Chrome 或 Edge，按「開始聆聽」並允許麥克風。網站預設首次使用需載入約 610 MB，離線單檔已包含兩種模型。</p>
   <p>中文會隨語音分段浮現，暫定字詞可能變動。短暫停頓可幫助分句。英文與日文各自從中文翻譯。</p>
+  <p>在「辨識設定」可選擇模型或設定常見錯字。三種語言都會依尚未定稿的內容更新，停頓較久或長句分段後便保留已定稿的字幕。</p>
   <p>每種語言保留最近兩行。第二行寫滿後，下一個字或單字會把第二行推到上方。調整視窗或字級時會自動重新換行，較早的內容可從「字幕紀錄」查看。</p>
   <p>按「校正」修正錯字，也能直接輸入中文試譯。已經說完的句子可以從「字幕紀錄」修正。匯出前請等翻譯完成。</p>
   <p>需要離線使用時，請開啟隨附的 <strong>聽譯.offline.html</strong>，或依專案說明自行打包。翻譯速度取決於裝置效能。</p>
