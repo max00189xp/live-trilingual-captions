@@ -1,4 +1,4 @@
-# 聽譯 · 即時三語字幕
+# 即時聽譯
 
 用電腦麥克風接收國語，顯示繁體中文、英文及日文。兩種譯文都直接由中文產生，語音和文字在瀏覽器內處理。
 
@@ -58,4 +58,4 @@ python -m http.server 8765 --bind 127.0.0.1
 - 手機和平板使用 `weights.js` 串流解析專案隨附的 ONNX 模型，將大型權重交給 ONNX Runtime 的 externalData 介面，避免在 WebAssembly 記憶體中保留整份序列化模型。英文解碼器的輸出矩陣分 47 批計算，原始模型檔保持不變。更換模型時要核對檔案長度、圖結構與詞表。可在專案根目錄以 Node 24 執行 `node tests/mobile.mjs`，使用本地模型檢查兩種續傳情境與英日翻譯。
 - `vendor/` 內含 vosk-browser、opencc-js、Transformers.js 和 ONNX Runtime Web。已套用 `adapt_vosk.py` 的變更以支援離線網址及記憶體內解壓縮。
 - `models/` 內含 Vosk 中文模型、OPUS-MT 中譯英及中譯日量化模型。日文模型以 60,000,000 位元組為單位分檔，由 `translate.js` 在記憶體重組。中譯日分別使用來源與目標詞表，`prepare_tokenizer.py` 可從隨附的 source.spm 重建 source.json。
-- 詳見[第三方來源與授權](licenses/CREDITS.md)。離線版可在「使用說明」中查看。
+- 詳見[第三方來源與授權](licenses/CREDITS.md)，或按網頁底部的「授權資訊」查看。
