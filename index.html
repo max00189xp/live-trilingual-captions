@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f4f6f8">
 <title>即時聽譯</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -59,7 +59,6 @@
   <button id="retry" class="primary" hidden>重試翻譯</button>
   <footer>
     <span><svg><use href="#shield"/></svg>本機辨識與翻譯，音訊不外傳</span>
-    <button id="credits">授權資訊</button>
   </footer>
 </main>
 </div>
@@ -103,10 +102,9 @@
   <p>在「辨識設定」可選擇模型或設定常見錯字。三種語言都會依尚未定稿的內容更新，停頓較久或長句分段後便保留已定稿的字幕。</p>
   <div class="actions"><button class="primary" data-close>知道了</button></div>
 </dialog>
-<dialog id="about"><h2>授權資訊</h2><div id="licenses"></div><div class="actions"><button data-close>關閉</button></div></dialog>
 <!-- embedded-assets -->
 <script src="vendor/opencc.js"></script>
 <script src="vendor/vosk.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

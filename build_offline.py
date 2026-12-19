@@ -13,15 +13,18 @@ assets.extend(sorted(Path('vendor/asr').glob('ort*.mjs')))
 assets.extend(sorted(Path('vendor/asr').glob('ort*.wasm')))
 assets.extend(sorted(Path('models/x-asr').glob('*.onnx*')))
 assets.append(Path('models/x-asr/tokens.txt'))
+assets.extend(Path('動圖') / (name+'.webp') for name in ['竈門炭治郎','我妻善逸','竈門禰豆子'])
 for folder in ['models/Xenova/opus-mt-zh-en',
                'models/client-onnx-hub/opus-mt-tc-big-zh-ja', 'licenses']:
     assets.extend(sorted(p for p in Path(folder).rglob('*') if p.is_file()
                          and p.suffix in {'.json','.onnx','.part0','.part1','.part2','.txt','.md'}))
-mime = {'.wasm':'application/wasm','.js':'text/javascript','.mjs':'text/javascript',
+mime = {'.webp':'image/webp','.wasm':'application/wasm','.js':'text/javascript','.mjs':'text/javascript',
         '.json':'application/json','.txt':'text/plain','.md':'text/plain'}
 page = Path('index.html').read_text('utf-8')
-page = page.replace('<link rel="stylesheet" href="style.css">',
-                    '<style>'+Path('style.css').read_text('utf-8')+'</style>')
+page, count = re.subn(r'<link rel="stylesheet" href="style\.css(?:\?v=\d+)?">',
+                      lambda _: '<style>'+Path('style.css').read_text('utf-8')+'</style>', page)
+if count != 1:
+    raise ValueError('Expected one stylesheet')
 for script in ['vendor/opencc.js','vendor/vosk.js','app.js']:
     source = Path(script).read_text('utf-8').replace('</script',r'<\/script')
     pattern = rf'<script src="{re.escape(script)}(?:\?v=\d+)?"></script>'

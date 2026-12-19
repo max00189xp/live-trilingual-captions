@@ -105,17 +105,86 @@ function visibleTail(box, content) {
   return node.data.slice(lo).trimStart();
 }
 
+// Each track owns a decorative walker outside its text node. The caption
+// history, exported text and visibleTail's character offsets stay unchanged.
+const characters={zh:'竈門炭治郎', en:'我妻善逸', ja:'竈門禰豆子'};
+function captionWalker(box,content,reduced){
+  const walker=document.createElement('span');
+  walker.className='walker';
+  walker.setAttribute('aria-hidden','true');
+  walker.style.setProperty('--portrait','url("'+asset('動圖/'+characters[box.id]+'.webp')+'")');
+  const figure=document.createElement('span');
+  figure.className='figure';
+  for(const part of ['rear','front','torso']){
+    const layer=document.createElement('span');
+    layer.className=part;
+    figure.append(layer);
+  }
+  walker.append(figure);
+  const range=document.createRange();
+  let move,mask,rest,previousRow=-1,previousX=0;
+  function stop(){
+    clearTimeout(rest);
+    walker.classList.remove('walking');
+  }
+  function follow(text,instant){
+    const length=text.trimEnd().length;
+    walker.hidden=!length;
+    if(!length){
+      move?.cancel();
+      mask?.cancel();
+      previousRow=-1;
+      return stop();
+    }
+    const bounds=box.getBoundingClientRect();
+    const lineHeight=bounds.height/2;
+    const priorX=move?.playState==='running' ?
+      walker.getBoundingClientRect().left-bounds.left : previousX;
+    move?.cancel();
+    mask?.cancel();
+    // Range measures the actual last glyph, including punctuation, variable
+    // width English, and lines that have rolled above the two-line viewport.
+    range.setStart(content.firstChild,length-1);
+    range.setEnd(content.firstChild,length);
+    const last=range.getBoundingClientRect();
+    const line=last.top+last.height/2<bounds.top+lineHeight?0:1;
+    const x=Math.max(0,Math.min(last.right-bounds.left,bounds.width-walker.getBoundingClientRect().width));
+    const y=line*lineHeight;
+    const top=Math.max(0,bounds.top+y-content.getBoundingClientRect().top);
+    const row=Math.round(top/lineHeight);
+    const position=at=>'translate('+at+'px,'+y+'px)';
+    walker.style.transform=position(x);
+    // A wrap starts at the new left margin. Never slide backwards over text
+    // when a correction shortens a sentence or a resize reflows the lines.
+    const start=row>previousRow ? 0 : priorX;
+    previousRow=row;
+    previousX=x;
+    if(instant || reduced.matches || !walker.animate || x<=start+0.5)return stop();
+    const clip=at=>'polygon(0 0,100% 0,100% '+top+'px,'+at+'px '+top+'px,'+at+'px 100%,0 100%)';
+    const duration=Math.min(320,65+215*(x-start)/bounds.width);
+    // Reveal only the advancing part of the final line under the character.
+    mask=content.animate([{clipPath:clip(start)},{clipPath:clip(x+2)}],duration);
+    move=walker.animate([{transform:position(start)},{transform:position(x)}],duration);
+    walker.classList.add('walking');
+    clearTimeout(rest);
+    rest=setTimeout(stop,duration+220);
+  }
+  return {walker,follow};
+}
+
 function captionTrack(lang) {
   const box = $(lang);
   const content = document.createElement('span');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const {walker,follow}=captionWalker(box,content,reduced);
   const segmenter = new Intl.Segmenter(lang,{granularity:'grapheme'});
   let current = -1, prefix = '', shown = '', frame;
-  function paint(value) {
+  function paint(value,instant=false) {
     shown = value;
     const text = prefix && value ? prefix+' '+value : prefix || value;
-    if (!content.parentNode) box.replaceChildren(content);
+    if (!content.parentNode) box.replaceChildren(content,walker);
     content.textContent = text || (lanes[lang]?.failed ? '翻譯載入失敗' : '…');
+    follow(text,instant);
   }
   function rebuild() {
     if (current < 0) return;
@@ -125,14 +194,14 @@ function captionTrack(lang) {
       content.textContent = prefix;
       prefix = visibleTail(box,content);
     }
-    paint(rows[current][lang]);
+    paint(rows[current][lang],true);
   }
   function draw(row, animate) {
     if (row.index < current) return rebuild();
     cancelAnimationFrame(frame);
     if (row.index > current) {
       if (current >= 0) {
-        paint(rows[current][lang]);
+        paint(rows[current][lang],true);
         prefix = visibleTail(box,content);
       }
       current = row.index;
@@ -708,20 +777,6 @@ $('save').onclick = ()=>{
 };
 $('records').onclick = ()=>{ showHistory(); $('log').showModal(); };
 $('help').onclick = ()=>$('guide').showModal();
-$('credits').onclick = async ()=>{
-  $('about').showModal();
-  if ($('licenses').children.length) return;
-  for (const file of ['CREDITS.md','X-ASR-README.md','vosk-notice.txt','opencc-js.txt','opencc-third-party.md','apache-2.0.txt','transformers.txt','onnxruntime.txt','onnx-notices.txt']) {
-    const details = document.createElement('details');
-    const title = document.createElement('summary');
-    const body = document.createElement('pre');
-    title.textContent = file;
-    details.append(title,body);
-    $('licenses').append(details);
-    try { body.textContent = await (await fetch(asset('licenses/'+file))).text(); }
-    catch { body.textContent = '請參閱專案 licenses 資料夾。'; }
-  }
-};
 for (const btn of document.querySelectorAll('[data-close]')) btn.onclick = ()=>btn.closest('dialog').close();
 $('screen').onclick = ()=> document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 $('screen').hidden = !document.fullscreenEnabled;

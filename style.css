@@ -51,11 +51,44 @@ b{font:900 17px/42px system-ui,sans-serif;background:linear-gradient(135deg,var(
 .remember{font-size:16px}
 article p{
   margin:6px 0 0;font-size:calc(clamp(28px,min(2.65vw,4.65vh),54px) * var(--scale));
-  line-height:1.36;height:2lh;flex:none;overflow:clip;overflow-wrap:anywhere;
+  --walker-width:1.28em;
+  line-height:1.72;height:2lh;flex:none;overflow:clip;overflow-wrap:anywhere;position:relative;
   display:flex;flex-direction:column;justify-content:flex-end;
 }
 /* Reserve the second line from the start. Any additional lines move the text up. */
-article p > span{display:block;flex:none;min-height:2lh}
+article p > span:first-child{display:block;flex:none;min-height:2lh;padding-right:var(--walker-width)}
+/* The transparent margins of each portrait fit in the reserved space. Both
+   sword poses face left in the original artwork, so mirror them for travel. */
+.walker{
+  position:absolute;top:0;left:0;width:var(--walker-width);height:1lh;pointer-events:none;user-select:none;
+  --joint:76%;--split:53%;--stride:24deg;--turn:-1;--pace:.46s;--shadow:#278472;
+}
+#en .walker{--joint:74%;--stride:27deg;--pace:.38s;--shadow:#d68a1c}
+#ja .walker{--joint:84%;--split:50%;--stride:31deg;--turn:1;--pace:.52s;--shadow:#c15b7d}
+.walker::before{
+  content:"";position:absolute;inset:90% 17% 2%;background:var(--shadow);opacity:.25;border-radius:50%;
+}
+.figure,.figure > span{display:block;position:absolute;inset:0}
+.figure{inset:4% 0 4%;transform:scaleX(var(--turn));transform-origin:50% 95%}
+.figure > span{background:var(--portrait) center / contain no-repeat}
+.torso{clip-path:inset(0 0 calc(99% - var(--joint)))}
+.rear{clip-path:inset(var(--joint) calc(100% - var(--split)) 0 0);transform-origin:38% var(--joint)}
+.front{clip-path:inset(var(--joint) 0 0 var(--split));transform-origin:65% var(--joint)}
+@media(prefers-reduced-motion:no-preference){
+  .walking .figure{animation:stride var(--pace) linear infinite}
+  .walking .rear,.walking .front{animation:step var(--pace) ease-in-out infinite}
+  .walking .front{animation-delay:calc(var(--pace) * -.5)}
+}
+@keyframes stride{
+  0%,50%,100%{transform:translateY(0) rotate(3deg) scaleX(var(--turn))}
+  25%,75%{transform:translateY(-4%) rotate(6deg) scaleX(var(--turn))}
+}
+@keyframes step{
+  0%,100%{transform:rotate(calc(var(--turn) * var(--stride)))}
+  25%{transform:translateY(-4%) rotate(0)}
+  50%{transform:rotate(calc(-1 * var(--turn) * var(--stride)))}
+  75%{transform:rotate(0)}
+}
 article p:empty:before{align-self:stretch;flex:1}
 article p:empty:before{content:attr(data-hint);color:var(--muted);font-size:.82em}
 .console{display:flex;align-items:center;gap:6px;color:var(--navy);border-left:1px solid var(--line);padding-left:16px}
@@ -79,12 +112,10 @@ h2{font-size:22px;margin:0 0 14px}
 textarea{padding:12px;border:1px solid var(--line);border-radius:10px;width:100%;font:inherit;font-size:20px;line-height:1.5;resize:vertical}
 small{color:var(--muted)}
 .actions{justify-content:flex-end;gap:12px;margin-top:20px}
-#entries,#licenses{max-height:50vh;overflow:auto;overflow-wrap:anywhere}
+#entries{max-height:50vh;overflow:auto;overflow-wrap:anywhere}
 #entries section{padding:14px 0;border-bottom:1px solid var(--line)}
 #entries button{color:var(--navy);font-size:20px;text-align:left;padding:0;overflow-wrap:anywhere}
 #entries p{margin:4px 0}
-pre{white-space:pre-wrap;font:13px/1.5 monospace}
-summary{cursor:pointer;color:var(--navy)}
 :fullscreen .np-root{width:100%;margin:0;max-width:none;border-radius:0}
 :fullscreen .np-masthead{display:none}
 :fullscreen .np-layout{min-height:100dvh}
@@ -119,5 +150,11 @@ summary{cursor:pointer;color:var(--navy)}
   footer{font-size:14px}
   dialog{padding:18px;font-size:17px}
   .actions{flex-wrap:wrap}
+}
+@media(max-height:800px) and (min-width:721px){
+  article{padding:7px 0}
+}
+@media(max-height:740px) and (min-width:721px){
+  article p{line-height:1.42;--walker-width:1.06em}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
