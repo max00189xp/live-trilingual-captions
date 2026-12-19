@@ -84,49 +84,48 @@ async function load({base,bundle,compact}){
     return ort.InferenceSession.create(data,options);
   }
   if(compact){
-    const weights=new Uint8Array(155278641);
-    let offset=0;
-    for(let n=0;n<4;n++){
-      const url=locationOf('models/x-asr/encoder.int8.onnx.part'+n);
-      const response=await fetch(url);
-      if(!response.ok)throw Error('Speech model HTTP '+response.status);
-      const reader=response.body.getReader();
-      try{
-        for(;;){
-          const {done,value}=await reader.read();
-          if(done)break;
-          weights.set(value,offset);
-          offset+=value.length;
-        }
-      }finally{reader.releaseLock();}
-    }
-    if(offset!==weights.length)throw Error('Incomplete speech model');
-    encoder=await session(weights);
+    const {loadWeights,readSmall}=await import('./weights.js?v=2');
+    let last=-1;
+    const root=locationOf('models/x-asr/');
+    const graph=(file,sizes,base)=>loadWeights(ort,options,root+file,sizes,n=>{
+        const progress=Math.floor(100*(base+n)/169169147);
+        if(progress!==last)postMessage({type:'progress',progress});
+        last=progress;
+      });
+    encoder=await graph('encoder.int8.onnx',[48000000,48000000,48000000,11278641],0);
+    decoder=await graph('decoder.onnx',[11309084],155278641);
+    joiner=await graph('joiner.int8.onnx',[2581422],166587725);
+    tokens=parseTokens(await readSmall(root+'tokens.txt','text'));
+  }else{
+    const [a,b,c,words]=await Promise.all([
+      Promise.all([0,1,2,3].map(n=>read('encoder.int8.onnx.part'+n))),
+      read('decoder.onnx'),read('joiner.int8.onnx'),read('tokens.txt')
+    ]);
+    tokens=parseTokens(await words.text());
+    decoder=await session(b);
+    joiner=await session(c);
+    if(bundle){
+      const weights=new Uint8Array(a.reduce((sum,part)=>sum+part.length,0));
+      let offset=0;
+      for(const part of a){
+        weights.set(part,offset);
+        offset+=part.length;
+      }
+      encoder=await session(weights);
+    }else encoder=await session(new Blob(a));
   }
-  const [a,b,c,words]=await Promise.all([
-    compact?null:Promise.all([0,1,2,3].map(n=>read('encoder.int8.onnx.part'+n))),
-    read('decoder.onnx'),read('joiner.int8.onnx'),read('tokens.txt')
-  ]);
-  tokens=[];
-  for(const line of (await words.text()).trim().split(/\r?\n/)){
-    const cut=line.lastIndexOf(' ');
-    tokens[Number(line.slice(cut+1))]=line.slice(0,cut);
-  }
-  decoder=await session(b);
-  joiner=await session(c);
-  if(bundle){
-    const weights=new Uint8Array(a.reduce((sum,part)=>sum+part.length,0));
-    let offset=0;
-    for(const part of a){
-      weights.set(part,offset);
-      offset+=part.length;
-    }
-    encoder=await session(weights);
-  }else if(!compact)encoder=await session(new Blob(a));
   // Warm up the first encoder pass before opening the microphone.
   await reset();
   await accept(new Float32Array(5000));
   postMessage({type:'ready'});
+}
+function parseTokens(text){
+  const list=[];
+  for(const line of text.trim().split(/\r?\n/)){
+    const cut=line.lastIndexOf(' ');
+    list[Number(line.slice(cut+1))]=line.slice(0,cut);
+  }
+  return list;
 }
 async function predict(list){
   const pending=list.filter(p=>!p.prediction);

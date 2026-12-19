@@ -1,6 +1,7 @@
 """Create a self-contained desktop HTML file without fetching any resources."""
 import base64
 import os
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -23,7 +24,10 @@ page = page.replace('<link rel="stylesheet" href="style.css">',
                     '<style>'+Path('style.css').read_text('utf-8')+'</style>')
 for script in ['vendor/opencc.js','vendor/vosk.js','app.js']:
     source = Path(script).read_text('utf-8').replace('</script',r'<\/script')
-    page = page.replace(f'<script src="{script}"></script>', '<script>'+source+'</script>')
+    pattern = rf'<script src="{re.escape(script)}(?:\?v=\d+)?"></script>'
+    page, count = re.subn(pattern, lambda _: '<script>'+source+'</script>', page)
+    if count != 1:
+        raise ValueError(f'Expected one script tag for {script}')
 start,end = page.split('<!-- embedded-assets -->')
 with OUTPUT.open('wb') as out:
     out.write(start.encode())

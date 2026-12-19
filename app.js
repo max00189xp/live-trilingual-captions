@@ -165,11 +165,19 @@ function render(row, lang, animate = false) {
 
 // Use a single, serialized CPU runtime for both translations on phones and
 // tablets. The desktop and embedded builds retain their parallel workers.
+// Mic start, manual corrections and retries can overlap. Serialize all heavy
+// initializations, even across the separate speech and translation workers.
+let mobileLoad=Promise.resolve();
+function serializeLoad(load){
+  const next=mobileLoad.then(load);
+  mobileLoad=next.catch(()=>{});
+  return next;
+}
 let mobileWorker;
 const clients=new Map();
 function mobileClient(lang){
   if(!mobileWorker){
-    mobileWorker=new Worker(asset('mobile.js'));
+    mobileWorker=new Worker(asset('mobile.js?v=2'));
     mobileWorker.onmessage=e=>clients.get(e.data.lang)?.onmessage(e);
     mobileWorker.onerror=e=>{
       mobileWorker?.terminate();
@@ -179,7 +187,13 @@ function mobileClient(lang){
   }
   const client={
     postMessage:data=>mobileWorker.postMessage({lang,text:data.text}),
-    terminate:()=>clients.delete(lang)
+    terminate:()=>{
+      clients.delete(lang);
+      if(!clients.size){
+        mobileWorker?.terminate();
+        mobileWorker=null;
+      }
+    }
   };
   clients.set(lang,client);
   return client;
@@ -190,48 +204,24 @@ function mobileClient(lang){
 // corrections have their own generation and invalidate all older results.
 function lane(lang, model) {
   const pending = new Map();
-  let worker, ready, job;
-  let lastRun=0, retry;
+  let worker, ready, job, finishLoad;
+  let lastRun=0, retry, loadTimer;
   const api = {
     failed:false,
+    progress:0,
     get ready() { return !!ready; },
     start() {
-      if (worker || badOrigin) return;
+      if (worker || finishLoad || badOrigin) return;
       api.failed = false;
-      try {
-        const url = asset('translate.js');
-        const bundle = {};
-        if (embedded) {
-          for (const el of document.querySelectorAll('script[data-file]')) {
-            const path = el.dataset.file;
-            if ((path.startsWith('vendor/') && !path.startsWith('vendor/asr/')) || path.startsWith('models/'+model+'/')) {
-              bundleFile(bundle,el);
-            }
-          }
-        }
-        worker = compact ? mobileClient(lang) : new Worker(url);
-        worker.onerror = fail;
-        worker.onmessage = ({data}) => {
-          if (data.error) return fail(data.error);
-          if (data.ready) {
-            ready = true;
-            translationStatus();
-          }
-          else {
-            const {row, rev, edit, source} = job;
-            job = null;
-            // Do not publish translations of a hypothesis that has been
-            // replaced. A partial result is still useful for continuations.
-            if (edit === row.edit && row.zh.startsWith(source)) {
-              row[lang] = data.text || '（無譯文）';
-              row[lang+'Rev'] = rev;
-              render(row,lang,!row.edit);
-            }
-          }
-          pump();
-        };
-        worker.postMessage({model,base:document.baseURI,embedded:embedded ? bundle : null},transferList(bundle));
-      } catch(e) { fail(e); }
+      api.progress = 0;
+      if(compact){
+        const loaded=new Promise(resolve=>{finishLoad=resolve;});
+        serializeLoad(()=>{
+          heartbeat();
+          initialize();
+          return loaded;
+        });
+      }else initialize();
     },
     submit(row, text, rev) {
       if (!text) return;
@@ -239,6 +229,57 @@ function lane(lang, model) {
       pump();
     }
   };
+  function heartbeat(){
+    clearTimeout(loadTimer);
+    loadTimer=setTimeout(()=>mobileWorker?.onerror(Error('模型下載或啟動逾時')),180000);
+  }
+  function done(){
+    clearTimeout(loadTimer);
+    finishLoad?.();
+    finishLoad=null;
+  }
+  function initialize(){
+    try {
+      const url = asset('translate.js');
+      const bundle = {};
+      if (embedded) {
+        for (const el of document.querySelectorAll('script[data-file]')) {
+          const path = el.dataset.file;
+          if ((path.startsWith('vendor/') && !path.startsWith('vendor/asr/')) || path.startsWith('models/'+model+'/')) {
+            bundleFile(bundle,el);
+          }
+        }
+      }
+      worker = compact ? mobileClient(lang) : new Worker(url);
+      worker.onerror = fail;
+      worker.onmessage = ({data}) => {
+        if (data.error) return fail(data.error);
+        if (data.progress!==undefined) {
+          heartbeat();
+          api.progress=data.progress;
+          return translationStatus();
+        }
+        if (data.ready) {
+          ready = true;
+          done();
+          translationStatus();
+        }
+        else {
+          const {row, rev, edit, source} = job;
+          job = null;
+          // Do not publish translations of a hypothesis that has been
+          // replaced. A partial result is still useful for continuations.
+          if (edit === row.edit && row.zh.startsWith(source)) {
+            row[lang] = data.text || '（無譯文）';
+            row[lang+'Rev'] = rev;
+            render(row,lang,!row.edit);
+          }
+        }
+        pump();
+      };
+      worker.postMessage({model,base:document.baseURI,embedded:embedded ? bundle : null},transferList(bundle));
+    } catch(e) { fail(e); }
+  }
   function pump() {
     if (!ready || job || !pending.size) return;
     const key = pending.keys().next().value;
@@ -261,6 +302,7 @@ function lane(lang, model) {
     console.error('Translation worker',lang,err);
     api.failed = true;
     ready = false;
+    done();
     translationStatus();
     worker?.terminate();
     worker = null;
@@ -270,8 +312,8 @@ function lane(lang, model) {
     }
     const description=String(err?.message||err);
     const name=lang==='en'?'英文':'日文';
-    const problem=/下載|fetch|network|HTTP|Load failed/i.test(description) ? '模型下載中斷，請確認網路再重試。' :
-      /memory|allocat|array buffer/i.test(description) ? '可用記憶體不足，請關閉其他分頁後重試。' :
+    const problem=/memory|allocat|array buffer/i.test(description) ? '可用記憶體不足，請停止聆聽並在「辨識設定」切換輕量模型後重試。' :
+      /下載|fetch|network|HTTP|Load failed/i.test(description) ? '模型下載中斷，請確認網路再重試。' :
       /WebAssembly|SIMD|unsupported/i.test(description) ? '瀏覽器無法啟動運算引擎，請更新瀏覽器或系統。' :
       '翻譯引擎未能完成，請重試。';
     notice(name+problem);
@@ -283,20 +325,20 @@ function lane(lang, model) {
 const lanes = {en:lane('en','Xenova/opus-mt-zh-en'),ja:lane('ja','client-onnx-hub/opus-mt-tc-big-zh-ja')};
 function translationStatus() {
   const waiting = ['ja','en'].filter(key=>!lanes[key].ready && !lanes[key].failed);
+  const current=waiting.find(key=>clients.has(key)) || waiting[0];
+  const progress=lanes[current]?.progress;
   $('loading').textContent = waiting.length ? (compact ?
-    '省記憶體模式 · 正在準備'+(waiting[0]==='ja'?'日文':'英文')+'（'+(3-waiting.length)+'/2）…' :
+    '正在準備'+(current==='ja'?'日文':'英文')+'翻譯 · '+(progress===100?'啟動中…':progress+'%') :
     '正在準備翻譯模型（'+(2-waiting.length)+'/2）…') : '';
 }
 function prepareTranslation() {
+  if(!$('retry').hidden)notice('');
+  $('retry').hidden=true;
   lanes.ja.start();
   lanes.en.start();
   translationStatus();
 }
-$('retry').onclick=()=>{
-  $('retry').hidden=true;
-  notice('');
-  prepareTranslation();
-};
+$('retry').onclick=prepareTranslation;
 function update(row, text, manual = false) {
   if (!text || (text === row.zh && !manual)) return;
   if (manual) {
@@ -355,7 +397,13 @@ $('speechForm').onsubmit=e=>{
   termText=terms;
   if(!$('engine').disabled && speechEngine!==$('engine').value) {
     speechEngine=$('engine').value;
-    // Reuse the idle recognizer when switching back, especially offline.
+    // Mobile needs the old heap back before starting the next engine.
+    if(compact){
+      speechWorker?.terminate();
+      speechWorker=null;
+      model?.terminate();
+      model=null;
+    }
     status('待機中');
   }
   rememberSpeech=$('remember').checked;
@@ -418,9 +466,14 @@ async function loadStreamingModel() {
       }
     }
   }
-  const w=new Worker(asset('recognize.js'));
+  const w=new Worker(asset(compact?'recognize.js?v=2':'recognize.js'));
   await new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>fail('模型載入逾時'),180000);
+    let timer;
+    function heartbeat(){
+      clearTimeout(timer);
+      timer=setTimeout(()=>fail('模型載入逾時'),180000);
+    }
+    heartbeat();
     function fail(message){
       clearTimeout(timer);
       w.terminate();
@@ -435,6 +488,11 @@ async function loadStreamingModel() {
     w.onerror=e=>fail(e.message);
     w.onmessage=({data})=>{
       if(data.type==='error')return fail(data.message);
+      if(data.type==='progress'){
+        heartbeat();
+        status(data.progress===100?'啟動語音模型':'載入語音 '+data.progress+'%');
+        return;
+      }
       if(data.type==='ready'){
         clearTimeout(timer);
         speechWorker=w;
@@ -513,7 +571,7 @@ async function start() {
     context = new AudioContext({sampleRate:16000});
     await context.resume();
     status('載入語音模型');
-    const loading = getModel();
+    const loading = compact ? serializeLoad(getModel) : getModel();
     if(!compact)prepareTranslation();
     await loading;
     if(compact)prepareTranslation();

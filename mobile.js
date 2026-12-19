@@ -15,45 +15,15 @@ const options = {
   extra:{session:{disable_prepacking:'1'}}
 };
 
-async function download(url) {
-  for(let attempt=0;attempt<2;attempt++){
-    try {
-      const r=await fetch(url,{cache:attempt?'reload':'default'});
-      if(!r.ok)throw Error('HTTP '+r.status);
-      return r;
-    }catch(e){
-      if(attempt)throw Error('下載失敗 '+url.split('/').pop()+' ('+e.message+')');
-    }
-  }
-}
-async function initializeGraph(root,name,sizes) {
-  // Request only one file at a time and copy its chunks directly into the
-  // final model buffer. This also works if the server compresses the reply.
-  const buffer=new Uint8Array(sizes.reduce((a,b)=>a+b,0));
-  let offset=0;
-  for(let i=0;i<sizes.length;i++){
-    const path=root+'onnx/'+name+'_quantized.onnx'+(sizes.length===1?'':'.part'+i);
-    const start=offset;
-    const response=await download(path);
-    if(response.body?.getReader){
-      const reader=response.body.getReader();
-      try{
-        for(;;){
-          const {done,value}=await reader.read();
-          if(done)break;
-          buffer.set(value,offset);
-          offset+=value.length;
-        }
-      }catch{ throw Error('下載中斷 '+name+' '+(i+1)); }
-      finally{reader.releaseLock();}
-    }else{
-      const data=new Uint8Array(await response.arrayBuffer());
-      buffer.set(data,offset);
-      offset+=data.length;
-    }
-    if(offset-start!==sizes[i])throw Error('下載不完整 '+name+' '+(i+1));
-  }
-  return ort.InferenceSession.create(buffer,options);
+async function initializeGraph(root,name,sizes,lang,base,total) {
+  const {loadWeights,compactEnglish}=await import('./weights.js?v=2');
+  const url=root+'onnx/'+name+'_quantized.onnx';
+  let last=base?Math.floor(100*base/total):-1;
+  return loadWeights(ort,options,url,sizes,n=>{
+    const progress=Math.floor(100*(base+n)/total);
+    if(progress!==last)postMessage({lang,progress});
+    last=progress;
+  },lang==='en' && name==='decoder_model_merged'?compactEnglish:null);
 }
 
 // SentencePiece unigram segmentation using the same vocabulary and scores as
@@ -92,7 +62,8 @@ function tokenizer(vocabulary,eos) {
   };
 }
 async function vocabulary(path) {
-  return (await (await download(path)).json()).model.vocab;
+  const {readSmall}=await import('./weights.js?v=2');
+  return (await readSmall(path,'json')).model.vocab;
 }
 async function load(lang){
   if(!ort){
@@ -104,9 +75,10 @@ async function load(lang){
   const root='./models/'+spec.repo+'/';
   const graph={...spec};
   try {
-    // Start with the largest graph and reuse its temporary WASM space.
-    graph.decoder=await initializeGraph(root,'decoder_model_merged',spec.decoder);
-    graph.encoder=await initializeGraph(root,'encoder_model',spec.encoder);
+    const bytes=sizes=>sizes.reduce((a,b)=>a+b,0);
+    const first=bytes(spec.decoder),total=first+bytes(spec.encoder);
+    graph.decoder=await initializeGraph(root,'decoder_model_merged',spec.decoder,lang,0,total);
+    graph.encoder=await initializeGraph(root,'encoder_model',spec.encoder,lang,first,total);
     const source=await vocabulary(root+(lang==='ja'?'source.json':'tokenizer.json'));
     graph.encode=tokenizer(source,spec.eos);
     const target=lang==='ja'?await vocabulary(root+'tokenizer.json'):source;
